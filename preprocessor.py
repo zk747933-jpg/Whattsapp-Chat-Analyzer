@@ -3,21 +3,38 @@ import pandas as pd
 
 def preprocessor(data):
 
-    pattern = re.compile(r'(\d{2}/\d{2}/\d{4}, \d{2}:\d{2}) - (.*?): (.*)')
+    # Supports 24-hour and 12-hour (am/pm) times, and 2 or 4 digit years
+    pattern = re.compile(
+        r'^(\d{1,2}/\d{1,2}/\d{2,4}), (\d{1,2}:\d{2})(?:\s?([APap])\.?[Mm]\.?)? - (.*?): (.*)',
+        re.MULTILINE
+    )
     matches = pattern.findall(data)
 
     df_list = []
 
-    for match in matches:
-        date, user, message = match
+    for date, time, ampm, user, message in matches:
+        year_format = '%Y' if len(date.split('/')[-1]) == 4 else '%y'
+        value = f'{date}, {time}'
+        date_format = f'%d/%m/{year_format}, %H:%M'
+
+        if ampm:
+            value = f'{value} {ampm.upper()}M'
+            date_format = f'%d/%m/{year_format}, %I:%M %p'
+
+        message_date = pd.to_datetime(value, format=date_format, errors='coerce')
+        if pd.isna(message_date):
+            continue
 
         df_list.append({
-            'message_date': pd.to_datetime(date, format='%d/%m/%Y, %H:%M'),
+            'message_date': message_date,
             'user': user.strip(),
             'message': message.strip()
         })
 
     df = pd.DataFrame(df_list)
+
+    if df.empty:
+        return df
 
     # Date columns
     df['only_date'] = df['message_date'].dt.date
