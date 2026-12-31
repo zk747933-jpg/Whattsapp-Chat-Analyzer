@@ -1,3 +1,5 @@
+import io
+import zipfile
 import streamlit as st
 import preprocessor
 import helper
@@ -16,10 +18,31 @@ if uploaded_file is None:
 
 else:
     bytes_data = uploaded_file.getvalue()
-    data = bytes_data.decode("utf-8")
+
+    # WhatsApp sometimes exports a .zip: take the .txt chat from inside it
+    if zipfile.is_zipfile(io.BytesIO(bytes_data)):
+        with zipfile.ZipFile(io.BytesIO(bytes_data)) as z:
+            txt_files = [n for n in z.namelist() if n.lower().endswith(".txt")]
+            if not txt_files:
+                st.error("No .txt chat file found inside the zip.")
+                st.stop()
+            bytes_data = z.read(txt_files[0])
+
+    try:
+        if bytes_data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            data = bytes_data.decode("utf-16")
+        else:
+            data = bytes_data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        st.error("This file could not be read. Please upload the exported WhatsApp chat (.txt or .zip).")
+        st.stop()
 
     # Preprocess the data
     df = preprocessor.preprocessor(data)
+
+    if df.empty:
+        st.error("No messages found. This chat format is not supported.")
+        st.stop()
 
     user_list = df['user'].unique().tolist()
     user_list.sort()
