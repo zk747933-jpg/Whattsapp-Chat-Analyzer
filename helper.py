@@ -2,9 +2,23 @@ from urlextract import URLExtract
 from wordcloud import WordCloud
 import pandas as pd
 from collections import Counter
+import re
 import emoji
 
 extract = URLExtract()
+
+# ================= REMOVE WHATSAPP PLACEHOLDERS =================
+MEDIA = re.compile(
+    r'<[^<>\n]*omitted>|^(?:image|video|audio|sticker|gif|document|contact card) omitted$',
+    re.IGNORECASE
+)
+TAGS = re.compile(r'\[forwarded\]|<this message was edited>', re.IGNORECASE)
+DELETED = re.compile(r'^(?:this message was deleted|you deleted this message)\.?$', re.IGNORECASE)
+
+
+def clean_message(message):
+    text = TAGS.sub(' ', MEDIA.sub(' ', str(message).strip())).strip()
+    return '' if DELETED.match(text) else text
 
 # ================= FETCH STATS =================
 def fetch_stats(selected_user, df):
@@ -16,9 +30,9 @@ def fetch_stats(selected_user, df):
 
     words = []
     for message in df['message']:
-        words.extend(str(message).split())
+        words.extend(clean_message(message).split())
 
-    num_media_messages = df[df['message'] == '<Media omitted>'].shape[0]
+    num_media_messages = int(df['message'].apply(lambda m: bool(MEDIA.search(str(m)))).sum())
 
     links = []
     for message in df['message']:
@@ -43,7 +57,7 @@ def most_busy_users(df):
 def create_wordcloud(selected_user, df):
 
     f = open('stop_hinglish.txt', 'r')
-    stop_words = f.read()
+    stop_words = set(f.read().split())
 
     if selected_user != 'Overall':
         df = df[df['user'] == selected_user]
@@ -53,7 +67,7 @@ def create_wordcloud(selected_user, df):
     words = []
 
     for message in temp['message']:
-        for word in str(message).lower().split():
+        for word in clean_message(message).lower().split():
             if word not in stop_words:
                 words.append(word)
 
@@ -99,7 +113,7 @@ def create_wordcloud(selected_user, df):
 def most_common_words(selected_user, df):
 
     f = open('stop_hinglish.txt', 'r')
-    stop_words = f.read()
+    stop_words = set(f.read().split())
 
     if selected_user != 'Overall':
         df = df[df['user'] == selected_user]
@@ -109,7 +123,7 @@ def most_common_words(selected_user, df):
     words = []
 
     for message in temp['message']:
-        for word in str(message).lower().split():
+        for word in clean_message(message).lower().split():
             if word not in stop_words:
                 words.append(word)
 
