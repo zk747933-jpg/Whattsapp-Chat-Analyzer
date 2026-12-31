@@ -3,26 +3,33 @@ import pandas as pd
 
 def preprocessor(data):
 
-    # Supports 24-hour and 12-hour (am/pm) times, and 2 or 4 digit years
+    # Supports Android and iPhone exports, 24-hour and 12-hour times
+    data = data.replace('\u200e', '').replace('\u200f', '')
+
     pattern = re.compile(
-        r'^(\d{1,2}/\d{1,2}/\d{2,4}), (\d{1,2}:\d{2})(?:\s?([APap])\.?[Mm]\.?)? - (.*?): (.*)',
+        r'^\[?(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4}),? '
+        r'(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?([APap])\.?\s?[Mm]\.?)?'
+        r'(?:\]| -) (.*?): (.*)',
         re.MULTILINE
     )
     matches = pattern.findall(data)
 
+    # Day/month/year by default; month/day/year if the second number goes above 12
+    month_first = any(int(m[1]) > 12 for m in matches)
+
     df_list = []
 
-    for date, time, ampm, user, message in matches:
-        year_format = '%Y' if len(date.split('/')[-1]) == 4 else '%y'
-        value = f'{date}, {time}'
-        date_format = f'%d/%m/{year_format}, %H:%M'
-
+    for first, second, year, hour, minute, ampm, user, message in matches:
+        day, month = (second, first) if month_first else (first, second)
+        hour = int(hour)
         if ampm:
-            value = f'{value} {ampm.upper()}M'
-            date_format = f'%d/%m/{year_format}, %I:%M %p'
+            hour = hour % 12 + (12 if ampm.lower() == 'p' else 0)
+        if len(year) == 2:
+            year = '20' + year
 
-        message_date = pd.to_datetime(value, format=date_format, errors='coerce')
-        if pd.isna(message_date):
+        try:
+            message_date = pd.Timestamp(int(year), int(month), int(day), hour, int(minute))
+        except ValueError:
             continue
 
         df_list.append({
